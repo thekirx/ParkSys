@@ -1,4 +1,4 @@
 window.PARKSYS_CONFIG = {
   supabaseUrl: "https://yukdgdvremgwkcomvrsf.supabase.co",
-  publishableKey: "YOUR_SUPABASE_PUBLISHABLE_KEY"
+  publishableKey: "sb_publishable_gaAVU9YQgUtxv45pQIhOVg_WLWimpAI"
 };

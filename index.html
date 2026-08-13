@@ -18,6 +18,7 @@ color:var(--text);min-height:100vh}
 .brand{font-weight:800;font-size:24px;letter-spacing:-.5px}.brand b{color:var(--accent)}
 .live{display:flex;align-items:center;gap:9px;color:#b9c7d8;font-size:14px}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 16px var(--green)}
+.dot.stale{background:#ffbd4a;box-shadow:0 0 16px #ffbd4a}.dot.connection{background:var(--red);box-shadow:0 0 16px var(--red)}
 .hero{display:grid;grid-template-columns:1.25fr .75fr;gap:22px}
 .intro,.summary{background:linear-gradient(145deg,rgba(19,35,58,.94),rgba(12,24,41,.94));
 border:1px solid var(--line);border-radius:24px;padding:32px}
@@ -41,7 +42,9 @@ border:1px solid var(--line);border-radius:24px;padding:32px}
 .park-icon{font-size:58px;font-weight:900;color:#314862}.occupied .park-icon{color:var(--red)}.available .park-icon{color:var(--green)}
 .meta{display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
 .footer{margin-top:24px;padding:20px 4px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between}
-.error{display:none;margin-top:16px;border:1px solid #ff5d6855;background:#ff5d6812;color:#ffc0c5;padding:14px 16px;border-radius:12px;font-size:14px}
+.error{margin-top:16px;border:1px solid #ffbd4a66;background:#ffbd4a12;color:#ffe0a6;padding:14px 16px;border-radius:12px;font-size:14px}.error[hidden]{display:none}
+.slot.stale{border-color:#ffbd4a66}.slot.unknown{display:flex;flex-direction:column;justify-content:space-between;color:var(--muted)}
+.unknown-message{font-size:clamp(24px,5vw,44px);font-weight:800;color:var(--muted);margin:auto}.slot-updated{margin-top:12px;color:var(--muted);font-size:12px}
 @media(max-width:760px){.wrap{padding:20px}.hero,.slots{grid-template-columns:1fr}.intro h1{letter-spacing:-2px}.summary{min-height:190px}.stats{justify-content:space-between;gap:8px}.slot{min-height:280px}.footer{display:block;line-height:1.8}}
 @media(max-width:900px){.hero{grid-template-columns:1fr}.summary{min-height:180px}}@media(max-width:420px){.wrap{padding:14px}.intro,.summary{padding:20px}.stats{gap:5px}.stat span{font-size:11px}.section-head{align-items:flex-start;flex-direction:column;gap:8px}.bay{height:145px}.meta{font-size:12px}}</style>
 </head>
@@ -49,7 +52,7 @@ border:1px solid var(--line);border-radius:24px;padding:32px}
 <main class="wrap">
 <header class="top">
   <div class="brand">Park<b>SYS</b></div>
-  <div class="live"><span class="dot" id="systemDot"></span><span id="systemText">Demo mode</span></div>
+  <div class="live"><span class="dot connection" id="systemDot"></span><span id="systemText">CONNECTING</span></div>
 </header>
 
 <section class="hero">
@@ -57,120 +60,25 @@ border:1px solid var(--line);border-radius:24px;padding:32px}
     <h1>Find your space.<br>Before you arrive.</h1>
     <p>Live parking availability powered by connected sensors. Check a bay at a glance and know where to park.</p>
     <div class="stats">
-      <div class="stat"><strong id="totalCount">2</strong><span>Total bays</span></div>
-      <div class="stat"><strong id="availableCount">1</strong><span>Available</span></div>
-      <div class="stat"><strong id="occupiedCount">1</strong><span>Occupied</span></div>
+      <div class="stat"><strong id="totalCount">—</strong><span>Total bays</span></div>
+      <div class="stat"><strong id="availableCount">—</strong><span>Available</span></div>
+      <div class="stat"><strong id="occupiedCount">—</strong><span>Occupied</span></div>
     </div>
   </div>
   <aside class="summary">
-    <div><div class="label">Available now</div><div class="num" id="availableHero">01</div></div>
-    <div class="label" id="capacityText">50% capacity available</div>
+    <div><div class="label">Available now</div><div class="num" id="availableHero">—</div></div>
+    <div class="label" id="capacityText">Connecting to parking sensors</div>
   </aside>
 </section>
 
-<div class="error" id="errorBox"></div>
+<div class="error" id="errorBox" hidden></div>
 
-<div class="section-head"><h2>Live parking bays</h2><span id="dataMode">Preview data</span></div>
+<div class="section-head"><h2>Live parking bays</h2><span id="dataMode">Waiting for verified data</span></div>
 <section class="slots" id="slots"></section>
 
-<footer class="footer"><span>ParkSYS · Smart Parking</span><span id="lastUpdated">Last updated just now</span></footer>
+<footer class="footer"><span>ParkSYS · Smart Parking</span><span id="lastUpdated">No sensor update received</span></footer>
 </main>
-
-<script>
-/*
-  SUPABASE CONNECTION (later)
-  ---------------------------
-  When you're ready, put your project URL and publishable key below.
-  Never put a service_role/secret key in browser code.
-*/
-const SUPABASE_URL = "";
-const SUPABASE_PUBLISHABLE_KEY = "";
-
-// Until Supabase is connected, the page uses this mock data.
-const MOCK_SLOTS = [
-  { id: 1, slot_name: "Slot 1", status: "occupied", distance_cm: 8.4, last_updated: new Date().toISOString() },
-  { id: 2, slot_name: "Slot 2", status: "available", distance_cm: null, last_updated: new Date().toISOString() }
-];
-
-function render(slots) {
-  const total = slots.length;
-  const available = slots.filter(s => s.status === "available").length;
-  const occupied = total - available;
-
-  document.getElementById("totalCount").textContent = total;
-  document.getElementById("availableCount").textContent = available;
-  document.getElementById("occupiedCount").textContent = occupied;
-  document.getElementById("availableHero").textContent = String(available).padStart(2,"0");
-  document.getElementById("capacityText").textContent =
-    total ? `${Math.round((available/total)*100)}% capacity available` : "No bays configured";
-
-  const root = document.getElementById("slots");
-  root.innerHTML = "";
-
-  slots.forEach(slot => {
-    const occupied = slot.status === "occupied";
-    const card = document.createElement("article");
-    card.className = `slot ${occupied ? "occupied" : "available"}`;
-    card.innerHTML = `
-      <div class="slot-top">
-        <div class="slot-id">${escapeHtml(slot.slot_name || `Slot ${slot.id}`)}</div>
-        <div class="badge">${occupied ? "OCCUPIED" : "AVAILABLE"}</div>
-      </div>
-      <div class="bay"><div class="park-icon">${occupied ? "▰" : "P"}</div></div>
-      <div class="meta">
-        <span>${occupied ? "Vehicle detected" : "Ready for parking"}</span>
-        <span>${slot.distance_cm == null ? "—" : Number(slot.distance_cm).toFixed(1) + " cm"}</span>
-      </div>`;
-    root.appendChild(card);
-  });
-
-  const newest = slots.map(s => s.last_updated).filter(Boolean).sort().at(-1);
-  if (newest) document.getElementById("lastUpdated").textContent =
-    "Last updated " + new Date(newest).toLocaleTimeString();
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
-}
-
-async function loadParking() {
-  const configured = SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY;
-
-  if (!configured) {
-    render(MOCK_SLOTS);
-    return;
-  }
-
-  try {
-    const res = await fetch(
-      `${SUPABASE_URL}/rest/v1/parking_slots?select=id,slot_name,status,distance_cm,last_updated&order=id.asc`,
-      {
-        headers: {
-          apikey: SUPABASE_PUBLISHABLE_KEY,
-          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
-        }
-      }
-    );
-
-    if (!res.ok) throw new Error(`Database request failed (${res.status})`);
-
-    const slots = await res.json();
-    render(slots);
-    document.getElementById("systemText").textContent = "System online";
-    document.getElementById("dataMode").textContent = "Live data";
-    document.getElementById("errorBox").style.display = "none";
-  } catch (err) {
-    document.getElementById("systemText").textContent = "Connection issue";
-    document.getElementById("dataMode").textContent = "Showing last preview";
-    const box = document.getElementById("errorBox");
-    box.textContent = "Could not reach the parking database. " + err.message;
-    box.style.display = "block";
-  }
-}
-
-loadParking();
-// Refresh automatically every 3 seconds once Supabase is configured.
-setInterval(loadParking, 3000);
-</script>
+<script src="config.js"></script>
+<script type="module" src="dashboard.js"></script>
 </body>
 </html>

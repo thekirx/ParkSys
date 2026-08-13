@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ParkSYS — Live Parking</title>
+<style>
+:root{
+  --bg:#08111f;--panel:#0f1b2d;--panel2:#13233a;--text:#f4f7fb;
+  --muted:#91a3ba;--green:#39d98a;--red:#ff5d68;--line:#23344d;--accent:#5aa7ff
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif;
+background:radial-gradient(circle at 80% 0,#142d4d 0,transparent 32%),var(--bg);
+color:var(--text);min-height:100vh}
+.wrap{max-width:1180px;margin:auto;padding:28px}
+.top{display:flex;justify-content:space-between;align-items:center;padding:8px 0 34px}
+.brand{font-weight:800;font-size:24px;letter-spacing:-.5px}.brand b{color:var(--accent)}
+.live{display:flex;align-items:center;gap:9px;color:#b9c7d8;font-size:14px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 16px var(--green)}
+.hero{display:grid;grid-template-columns:1.25fr .75fr;gap:22px}
+.intro,.summary{background:linear-gradient(145deg,rgba(19,35,58,.94),rgba(12,24,41,.94));
+border:1px solid var(--line);border-radius:24px;padding:32px}
+.intro h1{font-size:clamp(38px,6vw,68px);line-height:.98;letter-spacing:-3px;margin:0 0 18px}
+.intro p{color:var(--muted);max-width:620px;font-size:17px;line-height:1.6;margin:0}
+.summary{display:flex;flex-direction:column;justify-content:space-between}
+.summary .num{font-size:72px;font-weight:800;line-height:1}.summary .label{color:var(--muted)}
+.stats{display:flex;gap:26px;margin-top:30px}.stat strong{display:block;font-size:22px}.stat span{color:var(--muted);font-size:13px}
+.section-head{display:flex;justify-content:space-between;align-items:end;margin:42px 0 16px}
+.section-head h2{margin:0;font-size:22px}.section-head span{color:var(--muted);font-size:13px}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.slot{position:relative;min-height:310px;border-radius:24px;padding:26px;border:1px solid var(--line);background:var(--panel);overflow:hidden}
+.slot:after{content:"";position:absolute;inset:auto -50px -70px auto;width:190px;height:190px;border-radius:50%;opacity:.12}
+.slot.occupied:after{background:var(--red)}.slot.available:after{background:var(--green)}
+.slot-top{display:flex;justify-content:space-between;align-items:center}.slot-id{font-weight:700}
+.badge{padding:8px 11px;border-radius:999px;font-size:12px;font-weight:800;letter-spacing:.4px}
+.available .badge{color:var(--green);background:#39d98a16;border:1px solid #39d98a44}
+.occupied .badge{color:var(--red);background:#ff5d6816;border:1px solid #ff5d6844}
+.bay{height:170px;margin:26px 0 8px;border:2px solid #2b3d56;border-top:none;border-radius:0 0 16px 16px;display:grid;place-items:center;position:relative}
+.bay:before,.bay:after{content:"";position:absolute;top:-1px;width:36%;border-top:2px solid #2b3d56}.bay:before{left:0}.bay:after{right:0}
+.park-icon{font-size:58px;font-weight:900;color:#314862}.occupied .park-icon{color:var(--red)}.available .park-icon{color:var(--green)}
+.meta{display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
+.footer{margin-top:24px;padding:20px 4px;color:var(--muted);font-size:13px;display:flex;justify-content:space-between}
+.error{display:none;margin-top:16px;border:1px solid #ff5d6855;background:#ff5d6812;color:#ffc0c5;padding:14px 16px;border-radius:12px;font-size:14px}
+@media(max-width:760px){.wrap{padding:20px}.hero,.slots{grid-template-columns:1fr}.intro h1{letter-spacing:-2px}.summary{min-height:190px}.stats{justify-content:space-between;gap:8px}.slot{min-height:280px}.footer{display:block;line-height:1.8}}
+@media(max-width:900px){.hero{grid-template-columns:1fr}.summary{min-height:180px}}@media(max-width:420px){.wrap{padding:14px}.intro,.summary{padding:20px}.stats{gap:5px}.stat span{font-size:11px}.section-head{align-items:flex-start;flex-direction:column;gap:8px}.bay{height:145px}.meta{font-size:12px}}</style>
+</head>
+<body>
+<main class="wrap">
+<header class="top">
+  <div class="brand">Park<b>SYS</b></div>
+  <div class="live"><span class="dot" id="systemDot"></span><span id="systemText">Demo mode</span></div>
+</header>
+
+<section class="hero">
+  <div class="intro">
+    <h1>Find your space.<br>Before you arrive.</h1>
+    <p>Live parking availability powered by connected sensors. Check a bay at a glance and know where to park.</p>
+    <div class="stats">
+      <div class="stat"><strong id="totalCount">2</strong><span>Total bays</span></div>
+      <div class="stat"><strong id="availableCount">1</strong><span>Available</span></div>
+      <div class="stat"><strong id="occupiedCount">1</strong><span>Occupied</span></div>
+    </div>
+  </div>
+  <aside class="summary">
+    <div><div class="label">Available now</div><div class="num" id="availableHero">01</div></div>
+    <div class="label" id="capacityText">50% capacity available</div>
+  </aside>
+</section>
+
+<div class="error" id="errorBox"></div>
+
+<div class="section-head"><h2>Live parking bays</h2><span id="dataMode">Preview data</span></div>
+<section class="slots" id="slots"></section>
+
+<footer class="footer"><span>ParkSYS · Smart Parking</span><span id="lastUpdated">Last updated just now</span></footer>
+</main>
+
+<script>
+/*
+  SUPABASE CONNECTION (later)
+  ---------------------------
+  When you're ready, put your project URL and publishable key below.
+  Never put a service_role/secret key in browser code.
+*/
+const SUPABASE_URL = "";
+const SUPABASE_PUBLISHABLE_KEY = "";
+
+// Until Supabase is connected, the page uses this mock data.
+const MOCK_SLOTS = [
+  { id: 1, slot_name: "Slot 1", status: "occupied", distance_cm: 8.4, last_updated: new Date().toISOString() },
+  { id: 2, slot_name: "Slot 2", status: "available", distance_cm: null, last_updated: new Date().toISOString() }
+];
+
+function render(slots) {
+  const total = slots.length;
+  const available = slots.filter(s => s.status === "available").length;
+  const occupied = total - available;
+
+  document.getElementById("totalCount").textContent = total;
+  document.getElementById("availableCount").textContent = available;
+  document.getElementById("occupiedCount").textContent = occupied;
+  document.getElementById("availableHero").textContent = String(available).padStart(2,"0");
+  document.getElementById("capacityText").textContent =
+    total ? `${Math.round((available/total)*100)}% capacity available` : "No bays configured";
+
+  const root = document.getElementById("slots");
+  root.innerHTML = "";
+
+  slots.forEach(slot => {
+    const occupied = slot.status === "occupied";
+    const card = document.createElement("article");
+    card.className = `slot ${occupied ? "occupied" : "available"}`;
+    card.innerHTML = `
+      <div class="slot-top">
+        <div class="slot-id">${escapeHtml(slot.slot_name || `Slot ${slot.id}`)}</div>
+        <div class="badge">${occupied ? "OCCUPIED" : "AVAILABLE"}</div>
+      </div>
+      <div class="bay"><div class="park-icon">${occupied ? "▰" : "P"}</div></div>
+      <div class="meta">
+        <span>${occupied ? "Vehicle detected" : "Ready for parking"}</span>
+        <span>${slot.distance_cm == null ? "—" : Number(slot.distance_cm).toFixed(1) + " cm"}</span>
+      </div>`;
+    root.appendChild(card);
+  });
+
+  const newest = slots.map(s => s.last_updated).filter(Boolean).sort().at(-1);
+  if (newest) document.getElementById("lastUpdated").textContent =
+    "Last updated " + new Date(newest).toLocaleTimeString();
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
+}
+
+async function loadParking() {
+  const configured = SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY;
+
+  if (!configured) {
+    render(MOCK_SLOTS);
+    return;
+  }
+
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/parking_slots?select=id,slot_name,status,distance_cm,last_updated&order=id.asc`,
+      {
+        headers: {
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`
+        }
+      }
+    );
+
+    if (!res.ok) throw new Error(`Database request failed (${res.status})`);
+
+    const slots = await res.json();
+    render(slots);
+    document.getElementById("systemText").textContent = "System online";
+    document.getElementById("dataMode").textContent = "Live data";
+    document.getElementById("errorBox").style.display = "none";
+  } catch (err) {
+    document.getElementById("systemText").textContent = "Connection issue";
+    document.getElementById("dataMode").textContent = "Showing last preview";
+    const box = document.getElementById("errorBox");
+    box.textContent = "Could not reach the parking database. " + err.message;
+    box.style.display = "block";
+  }
+}
+
+loadParking();
+// Refresh automatically every 3 seconds once Supabase is configured.
+setInterval(loadParking, 3000);
+</script>
+</body>
+</html>

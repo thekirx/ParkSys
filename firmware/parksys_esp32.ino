@@ -1,82 +1,180 @@
 #include <WiFi.h>
+#include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include "occupancy_logic.h"
+#include "secrets.h"
 
-const char* WIFI_SSID = "YOUR_WIFI_NAME";
-const char* WIFI_PASSWORD = "YOUR_WIFI_PASSWORD";
-const char* SUPABASE_URL = "https://YOUR_PROJECT.supabase.co";
-const char* SUPABASE_KEY = "YOUR_DEVICE_CREDENTIAL";
+const int TRIG_1 = 18;
+const int ECHO_1 = 19;
+const int RED_1 = 25;
+const int GREEN_1 = 26;
+const int TRIG_2 = 22;
+const int ECHO_2 = 23;
+const int RED_2 = 32;
+const int GREEN_2 = 33;
 
-const int TRIG_1=18, ECHO_1=19, RED_1=25, GREEN_1=26;
-// Replace these Slot 2 placeholders with your final wiring.
-const int TRIG_2=32, ECHO_2=33, RED_2=27, GREEN_2=14;
+const float ENTER_OCCUPIED_CM = 20.0f;
+const float EXIT_OCCUPIED_CM = 24.0f;
+const unsigned REQUIRED_CONSISTENT_READINGS = 3;
+const int SAMPLE_COUNT = 5;
+const int MIN_VALID_SAMPLES = 3;
+const unsigned long ECHO_TIMEOUT_US = 30000;
+const unsigned long SENSOR_QUIET_MS = 80;
+const unsigned long HEARTBEAT_MS = 60000;
+const unsigned long WIFI_RETRY_MS = 10000;
 
-const float OCCUPIED_DISTANCE_CM=20.0;
-const int SAMPLES=5;
-bool prev1=false, prev2=false, init1=false, init2=false;
+struct SlotRuntime {
+  int id;
+  int trig;
+  int echo;
+  int red;
+  int green;
+  OccupancyTracker tracker;
+  float lastDistance = 0;
+  bool hasDistance = false;
+  bool pending = false;
+  unsigned long lastCloudSuccess = 0;
 
-float readOnce(int trig,int echo){
-  digitalWrite(trig,LOW); delayMicroseconds(3);
-  digitalWrite(trig,HIGH); delayMicroseconds(10);
-  digitalWrite(trig,LOW);
-  unsigned long us=pulseIn(echo,HIGH,30000);
-  return us ? us*0.0343/2.0 : 999.0;
+  SlotRuntime(int slotId, int trigPin, int echoPin, int redPin, int greenPin)
+      : id(slotId), trig(trigPin), echo(echoPin), red(redPin), green(greenPin),
+        tracker(ENTER_OCCUPIED_CM, EXIT_OCCUPIED_CM, REQUIRED_CONSISTENT_READINGS) {}
+};
+
+SlotRuntime slot1(1, TRIG_1, ECHO_1, RED_1, GREEN_1);
+SlotRuntime slot2(2, TRIG_2, ECHO_2, RED_2, GREEN_2);
+unsigned long lastWifiAttempt = 0;
+
+const char* stateName(OccupancyState state) {
+  if (state == OccupancyState::Occupied) return "OCCUPIED";
+  if (state == OccupancyState::Available) return "AVAILABLE";
+  return "UNKNOWN";
 }
 
-float stableDistance(int trig,int echo){
-  float total=0; int valid=0;
-  for(int i=0;i<SAMPLES;i++){
-    float d=readOnce(trig,echo);
-    if(d>2 && d<400){ total+=d; valid++; }
-    delay(45);
+float readOnceCm(int trig, int echo) {
+  digitalWrite(trig, LOW);
+  delayMicroseconds(3);
+  digitalWrite(trig, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+  unsigned long duration = pulseIn(echo, HIGH, ECHO_TIMEOUT_US);
+  if (duration == 0) return NAN;
+  float distance = duration * 0.0343f / 2.0f;
+  return distance >= 2.0f && distance <= 400.0f ? distance : NAN;
+}
+
+bool readFilteredDistance(const SlotRuntime& slot, float& result) {
+  float values[SAMPLE_COUNT];
+  int count = 0;
+  for (int sample = 0; sample < SAMPLE_COUNT; ++sample) {
+    float distance = readOnceCm(slot.trig, slot.echo);
+    if (!isnan(distance)) values[count++] = distance;
+    delay(SENSOR_QUIET_MS);
   }
-  return valid ? total/valid : 999.0;
+  if (count < MIN_VALID_SAMPLES) return false;
+  for (int i = 1; i < count; ++i) {
+    float value = values[i];
+    int position = i - 1;
+    while (position >= 0 && values[position] > value) {
+      values[position + 1] = values[position];
+      --position;
+    }
+    values[position + 1] = value;
+  }
+  result = values[count / 2];
+  return true;
 }
 
-void setLights(bool occupied,int redPin,int greenPin){
-  digitalWrite(redPin,occupied?HIGH:LOW);
-  digitalWrite(greenPin,occupied?LOW:HIGH);
+void updateLights(const SlotRuntime& slot) {
+  OccupancyState state = slot.tracker.state();
+  digitalWrite(slot.red, state == OccupancyState::Occupied ? HIGH : LOW);
+  digitalWrite(slot.green, state == OccupancyState::Available ? HIGH : LOW);
 }
 
-void updateCloud(int slot,bool occupied,float distance){
-  if(WiFi.status()!=WL_CONNECTED) return;
+void connectWifiIfNeeded() {
+  if (WiFi.status() == WL_CONNECTED) return;
+  unsigned long now = millis();
+  if (lastWifiAttempt != 0 && now - lastWifiAttempt < WIFI_RETRY_MS) return;
+  lastWifiAttempt = now;
+  Serial.printf("Wi-Fi: connecting to %s\n", WIFI_SSID);
+  WiFi.disconnect();
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+}
+
+bool sendCloudUpdate(SlotRuntime& slot) {
+  if (WiFi.status() != WL_CONNECTED || slot.tracker.state() == OccupancyState::Unknown) return false;
+  WiFiClientSecure client;
+  client.setCACert(SUPABASE_ROOT_CA);
   HTTPClient http;
-  String url=String(SUPABASE_URL)+"/rest/v1/parking_slots?id=eq."+String(slot);
-  http.begin(url);
-  http.addHeader("Content-Type","application/json");
-  http.addHeader("apikey",SUPABASE_KEY);
-  http.addHeader("Authorization",String("Bearer ")+SUPABASE_KEY);
-  http.addHeader("Prefer","return=minimal");
-  String body="{\"status\":\"";
-  body += occupied ? "occupied" : "available";
-  body += "\",\"distance_cm\":"+String(distance,1)+"}";
-  int code=http.PATCH(body);
-  Serial.printf("Slot %d update HTTP %d\n",slot,code);
-  http.end();
-}
-
-void processSlot(int id,int trig,int echo,int redPin,int greenPin,bool &previous,bool &initialized){
-  float d=stableDistance(trig,echo);
-  bool occupied=d<=OCCUPIED_DISTANCE_CM;
-  setLights(occupied,redPin,greenPin);
-  Serial.printf("Slot %d %.1f cm %s\n",id,d,occupied?"OCCUPIED":"AVAILABLE");
-  if(!initialized || occupied!=previous){
-    updateCloud(id,occupied,d);
-    previous=occupied; initialized=true;
+  if (!http.begin(client, SUPABASE_FUNCTION_URL)) {
+    Serial.printf("Slot %d cloud update failed: invalid endpoint\n", slot.id);
+    return false;
   }
+  http.addHeader("Content-Type", "application/json");
+  http.addHeader("x-device-token", DEVICE_TOKEN);
+  String body = "{\"slot_id\":" + String(slot.id) + ",\"status\":\"";
+  body += slot.tracker.state() == OccupancyState::Occupied ? "occupied" : "available";
+  body += "\",\"distance_cm\":";
+  body += slot.hasDistance ? String(slot.lastDistance, 1) : "null";
+  body += "}";
+  int code = http.POST(body);
+  bool success = code >= 200 && code < 300;
+  Serial.printf("Slot %d cloud HTTP %d: %s\n", slot.id, code, success ? "success" : "failure");
+  http.end();
+  if (success) {
+    slot.pending = false;
+    slot.lastCloudSuccess = millis();
+  }
+  return success;
 }
 
-void setup(){
+void processSlot(SlotRuntime& slot) {
+  float distance = 0;
+  bool valid = readFilteredDistance(slot, distance);
+  if (valid) {
+    slot.lastDistance = distance;
+    slot.hasDistance = true;
+    bool changed = slot.tracker.update(distance, true);
+    if (changed) slot.pending = true;
+    Serial.printf("Sensor %d: %.1f cm | Slot %d: %s | candidate %u/%u\n",
+                  slot.id, distance, slot.id, stateName(slot.tracker.state()),
+                  slot.tracker.candidateCount(), REQUIRED_CONSISTENT_READINGS);
+  } else {
+    slot.tracker.update(0, false);
+    Serial.printf("Sensor %d: TIMEOUT/INVALID | Slot %d retained: %s\n",
+                  slot.id, slot.id, stateName(slot.tracker.state()));
+  }
+  updateLights(slot);
+  unsigned long now = millis();
+  bool heartbeatDue = slot.tracker.state() != OccupancyState::Unknown &&
+                      (slot.lastCloudSuccess == 0 || now - slot.lastCloudSuccess >= HEARTBEAT_MS);
+  if (slot.pending || heartbeatDue) sendCloudUpdate(slot);
+}
+
+void setup() {
   Serial.begin(115200);
-  pinMode(TRIG_1,OUTPUT); pinMode(ECHO_1,INPUT); pinMode(RED_1,OUTPUT); pinMode(GREEN_1,OUTPUT);
-  pinMode(TRIG_2,OUTPUT); pinMode(ECHO_2,INPUT); pinMode(RED_2,OUTPUT); pinMode(GREEN_2,OUTPUT);
-  WiFi.begin(WIFI_SSID,WIFI_PASSWORD);
-  while(WiFi.status()!=WL_CONNECTED){ delay(500); Serial.print("."); }
-  Serial.println("\nWi-Fi connected");
+  for (SlotRuntime* slot : {&slot1, &slot2}) {
+    pinMode(slot->trig, OUTPUT);
+    pinMode(slot->echo, INPUT);
+    pinMode(slot->red, OUTPUT);
+    pinMode(slot->green, OUTPUT);
+    digitalWrite(slot->red, LOW);
+    digitalWrite(slot->green, LOW);
+  }
+  WiFi.mode(WIFI_STA);
+  connectWifiIfNeeded();
 }
 
-void loop(){
-  processSlot(1,TRIG_1,ECHO_1,RED_1,GREEN_1,prev1,init1);
-  delay(100);
-  processSlot(2,TRIG_2,ECHO_2,RED_2,GREEN_2,prev2,init2);
-  delay(500);
+void loop() {
+  connectWifiIfNeeded();
+  static wl_status_t previousWifi = WL_NO_SHIELD;
+  wl_status_t currentWifi = WiFi.status();
+  if (currentWifi != previousWifi) {
+    if (currentWifi == WL_CONNECTED) Serial.printf("Wi-Fi connected. IP: %s\n", WiFi.localIP().toString().c_str());
+    else Serial.printf("Wi-Fi disconnected (status %d); local occupancy remains active\n", currentWifi);
+    previousWifi = currentWifi;
+  }
+  processSlot(slot1);
+  delay(SENSOR_QUIET_MS);
+  processSlot(slot2);
+  delay(250);
 }

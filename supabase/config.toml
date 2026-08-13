@@ -1,0 +1,4 @@
+project_id = "yukdgdvremgwkcomvrsf"
+
+[functions.device-update]
+verify_jwt = false

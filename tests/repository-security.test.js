@@ -12,13 +12,15 @@ test("real firmware secrets are ignored and only the example is tracked", () => 
   assert.match(tracked, /^firmware\/secrets\.example\.h$/m);
 });
 
-test("firmware uses the protected function and confirmed GPIO mapping", () => {
+test("firmware uses one protected Slot 1 and only its confirmed GPIO mapping", () => {
   const sketch = read("firmware/parksys_esp32.ino");
   assert.match(sketch, /#include "secrets\.h"/);
   assert.doesNotMatch(sketch, /\/rest\/v1\/parking_slots/);
-  for (const assignment of ["TRIG_1 = 18", "ECHO_1 = 19", "RED_1 = 25", "GREEN_1 = 26", "TRIG_2 = 22", "ECHO_2 = 23", "RED_2 = 32", "GREEN_2 = 33"]) {
+  for (const assignment of ["TRIG = 18", "ECHO = 19", "RED = 25", "GREEN = 26"]) {
     assert.match(sketch, new RegExp(assignment));
   }
+  assert.doesNotMatch(sketch, /TRIG_2|ECHO_2|RED_2|GREEN_2|slot2|Sensor 2|Slot 2/);
+  assert.doesNotMatch(sketch, /\b(22|23|32|33)\b/);
 });
 
 test("tracked source contains no filled private credential", () => {

@@ -4,14 +4,10 @@
 #include "occupancy_logic.h"
 #include "secrets.h"
 
-const int TRIG_1 = 18;
-const int ECHO_1 = 19;
-const int RED_1 = 25;
-const int GREEN_1 = 26;
-const int TRIG_2 = 22;
-const int ECHO_2 = 23;
-const int RED_2 = 32;
-const int GREEN_2 = 33;
+const int TRIG = 18;
+const int ECHO = 19;
+const int RED = 25;
+const int GREEN = 26;
 
 const float ENTER_OCCUPIED_CM = 20.0f;
 const float EXIT_OCCUPIED_CM = 24.0f;
@@ -40,8 +36,7 @@ struct SlotRuntime {
         tracker(ENTER_OCCUPIED_CM, EXIT_OCCUPIED_CM, REQUIRED_CONSISTENT_READINGS) {}
 };
 
-SlotRuntime slot1(1, TRIG_1, ECHO_1, RED_1, GREEN_1);
-SlotRuntime slot2(2, TRIG_2, ECHO_2, RED_2, GREEN_2);
+SlotRuntime slot(1, TRIG, ECHO, RED, GREEN);
 unsigned long lastWifiAttempt = 0;
 
 const char* stateName(OccupancyState state) {
@@ -152,14 +147,12 @@ void processSlot(SlotRuntime& slot) {
 
 void setup() {
   Serial.begin(115200);
-  for (SlotRuntime* slot : {&slot1, &slot2}) {
-    pinMode(slot->trig, OUTPUT);
-    pinMode(slot->echo, INPUT);
-    pinMode(slot->red, OUTPUT);
-    pinMode(slot->green, OUTPUT);
-    digitalWrite(slot->red, LOW);
-    digitalWrite(slot->green, LOW);
-  }
+  pinMode(slot.trig, OUTPUT);
+  pinMode(slot.echo, INPUT);
+  pinMode(slot.red, OUTPUT);
+  pinMode(slot.green, OUTPUT);
+  digitalWrite(slot.red, LOW);
+  digitalWrite(slot.green, LOW);
   WiFi.mode(WIFI_STA);
   connectWifiIfNeeded();
 }
@@ -173,8 +166,6 @@ void loop() {
     else Serial.printf("Wi-Fi disconnected (status %d); local occupancy remains active\n", currentWifi);
     previousWifi = currentWifi;
   }
-  processSlot(slot1);
-  delay(SENSOR_QUIET_MS);
-  processSlot(slot2);
+  processSlot(slot);
   delay(250);
 }

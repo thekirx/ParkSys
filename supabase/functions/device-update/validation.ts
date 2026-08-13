@@ -1,4 +1,4 @@
-export type DeviceUpdate = { slot_id: 1 | 2; status: "available" | "occupied"; distance_cm: number | null };
+export type DeviceUpdate = { slot_id: 1; status: "available" | "occupied"; distance_cm: number | null };
 export type ValidationResult = { ok: true; value: DeviceUpdate } | { ok: false; status: number; error: string };
 
 function equalTokens(left: string, right: string): boolean {
@@ -21,8 +21,8 @@ export function validateDeviceRequest(
   if (!suppliedToken || !equalTokens(suppliedToken, configuredToken)) return { ok: false, status: 401, error: "Unauthorized" };
   if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false, status: 400, error: "Invalid request body" };
   const candidate = body as Record<string, unknown>;
-  if (!Number.isInteger(candidate.slot_id) || (candidate.slot_id !== 1 && candidate.slot_id !== 2)) {
-    return { ok: false, status: 400, error: "slot_id must be 1 or 2" };
+  if (!Number.isInteger(candidate.slot_id) || candidate.slot_id !== 1) {
+    return { ok: false, status: 400, error: "slot_id must be 1" };
   }
   if (candidate.status !== "available" && candidate.status !== "occupied") {
     return { ok: false, status: 400, error: "Invalid status" };

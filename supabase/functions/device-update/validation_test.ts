@@ -9,7 +9,7 @@ Deno.test("accepts a valid occupied update", () => {
 
 Deno.test("accepts a null distance", () => {
   assertEquals(validateDeviceRequest("POST", "device-secret", "device-secret", {
-    slot_id: 2, status: "available", distance_cm: null
+    slot_id: 1, status: "available", distance_cm: null
   }).ok, true);
 });
 
@@ -18,6 +18,7 @@ for (const [name, method, supplied, configured, body, status] of [
   ["rejects a missing token", "POST", null, "device-secret", {}, 401],
   ["rejects a wrong token", "POST", "wrong", "device-secret", {}, 401],
   ["rejects an empty configured token", "POST", "x", "", {}, 500],
+  ["rejects legacy slot 2", "POST", "device-secret", "device-secret", { slot_id: 2, status: "available", distance_cm: 20 }, 400],
   ["rejects slot 3", "POST", "device-secret", "device-secret", { slot_id: 3, status: "available", distance_cm: 20 }, 400],
   ["rejects invalid status", "POST", "device-secret", "device-secret", { slot_id: 1, status: "free", distance_cm: 20 }, 400],
   ["rejects string distance", "POST", "device-secret", "device-secret", { slot_id: 1, status: "available", distance_cm: "20" }, 400],

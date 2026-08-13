@@ -24,8 +24,11 @@ before update on public.parking_slots
 for each row execute function public.set_parking_slot_last_updated();
 
 insert into public.parking_slots(id,slot_name,status,distance_cm) values
-(1,'Slot 1','available',null),(2,'Slot 2','available',null)
+(1,'Slot 1','available',null)
 on conflict(id) do nothing;
+
+-- Safe one-time/idempotent cleanup for projects created by the old two-slot setup.
+delete from public.parking_slots where id = 2;
 alter table public.parking_slots enable row level security;
 
 revoke all on table public.parking_slots from anon, authenticated;

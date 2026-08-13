@@ -9,7 +9,7 @@ export async function fetchParkingRows(fetchImpl, config) {
   }
   try {
     const response = await fetchImpl(
-      `${config.url}/rest/v1/parking_slots?select=id,slot_name,status,distance_cm,last_updated&order=id.asc`,
+      `${config.url}/rest/v1/parking_slots?id=eq.1&select=id,slot_name,status,distance_cm,last_updated`,
       { headers: { apikey: config.publishableKey, Authorization: `Bearer ${config.publishableKey}` } }
     );
     if (!response.ok) return { ok: false, error: `Database request failed (${response.status})` };
@@ -46,7 +46,7 @@ function renderUnknown() {
   text("totalCount", "—"); text("availableCount", "—"); text("occupiedCount", "—"); text("availableHero", "—");
   text("capacityText", "Parking status unavailable");
   const root = document.getElementById("slots"); root.replaceChildren();
-  for (const id of [1, 2]) {
+  for (const id of [1]) {
     const card = document.createElement("article"); card.className = "slot unknown";
     const title = document.createElement("div"); title.className = "slot-id"; title.textContent = `SLOT ${String(id).padStart(2, "0")}`;
     const status = document.createElement("div"); status.className = "unknown-message"; status.textContent = "STATUS UNKNOWN";
